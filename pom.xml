@@ -6,7 +6,7 @@
 
     <groupId>id.razka</groupId>
     <artifactId>AdminAudit</artifactId>
-    <version>1.0.1</version>
+    <version>1.0.2-beta.1</version>
     <packaging>jar</packaging>
 
     <properties>
