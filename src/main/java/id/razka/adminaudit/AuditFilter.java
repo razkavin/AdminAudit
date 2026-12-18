@@ -20,7 +20,7 @@ public final class AuditFilter {
             "party", "p", "gc", "teammsg", "tm", "me", "staffchat", "sc", "helpop",
             "say", "broadcast", "bc", "announce", "tellraw", "title", "titleraw", "actionbar",
             "login", "l", "register", "reg", "changepassword", "changepass", "setpassword",
-            "password", "passwd", "unregister", "auth", "authme", "2fa", "totp"
+            "password", "passwd", "cp", "unregister", "auth", "authme", "2fa", "totp"
     );
 
     public static final Set<String> CORE_ALLOW = Set.of(
