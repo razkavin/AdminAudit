@@ -1,29 +1,40 @@
-# AdminAudit v1.0.0 (Paper 1.21.10 / Java 21)
+# AdminAudit v1.0.0 (Paper/Purpur 1.21.10 • Java 21)
 
-Plugin audit admin ringan & transparan untuk mengirim log perintah admin/console/RCON ke **Discord Webhook** tanpa pernah menyentuh chat pemain, private message (`/msg`, `/w`, `/tell`, `/r`), password, maupun alamat IP.
+> **"Katanya nggak pakai creative/give, tapi kok base orang lain tiba-tiba rata? Katanya 'cuma nyalain server', tapi kok hash plugin-nya beda?"**
+
+**AdminAudit** adalah plugin audit perintah admin, console, dan RCON untuk Minecraft yang dirancang buat satu masalah klasik: **trust issue** antara pemain, admin, dan pihak yang "modalin" atau pegang akses panel server. Semua log sensitif dikirim ke **Discord Webhook** secara ringan—tanpa menyentuh chat publik, private message (`/msg`, `/w`, `/tell`, `/r`), password, maupun IP pemain.
+
+---
+
+## Kenapa Ini Relate Buat Pemain & "Yang Modalin" Server?
+
+* **Buat pemain yang trauma kena admin nakal:** Nggak ada lagi drama *trust me bro* pas ada yang tiba-tiba punya item aneh atau *rollback* sepihak. Perintah berisiko kelihatan jejaknya.
+* **Buat yang modalin patungan hosting:** Kamu bayar server, tapi belum tentu kamu pegang kendali penuh kalau ada co-owner atau admin lain. Minimal ada alarm kalau server dinyalakan/dimatikan dan file plugin-nya diutak-atik.
+* **Buat admin yang memang jujur:** Justru paling diuntungkan. Kalau memang bersih, log terbuka bikin reputasi aman dan nggak gampang dituduh tiap ada *raid*.
+* **Tetap jaga privasi:** Transparan soal *abuse*, bukan ngintip obrolan pribadi atau bocorin koordinat base rahasia.
+
+---
 
 ## Fitur Utama
-- **Tanpa Chat/PM/IP:** tidak mendaftarkan `AsyncChatEvent` dan memakai `HARD_DENY` + `ALLOWLIST` ketat (bahkan untuk OP & Console).
-- **Anti-Bypass Namespace & Execute:** `minecraft:gamemode` tetap tertangkap, `/execute ... run msg ...` disamarkan otomatis.
-- **Anti-Bocor Base Rahasia:** `redact-coordinates: true` mengganti angka koordinat `X Y Z` pada `/tp`, `/fill`, `/setblock`, dll. menjadi `[XYZ]`.
-- **Anti-Silent-Disable:** sengaja tanpa command in-game; mengirim notifikasi `STATUS` saat aktif (lengkap dengan **SHA-256 16 hex pertama JAR**) dan saat dimatikan.
-- **Ringan untuk Server 4 GB RAM:** 0 dependency eksternal (murni `java.net.http.HttpClient` bawaan JDK 21), antrean terbatas `512` item non-blocking, batching 1 POST per 4 detik (maks 15 baris / 1850 karakter), patuh rate-limit HTTP `429`, dan `"allowed_mentions": {"parse": []}` agar anti spam `@everyone`.
 
-## Cara Build `.jar`
-### Opsi 1 — Otomatis lewat GitHub (sekalian transparansi untuk pemain!)
-1. Buat repository **Public** di GitHub, upload seluruh isi zip ini.
-2. Buka tab **Actions** → workflow **Build AdminAudit JAR** berjalan otomatis.
-3. Unduh file `AdminAudit-1.0.0.jar` dari bagian **Artifacts**, masukkan ke folder `plugins/` server.
-4. Pemain bisa memeriksa kode sumber dan mencocokkan **SHA256** yang dikirim ke `#audit-admin` setiap server menyala!
+* **Zero Spyware (Tanpa Chat/PM/IP):** Tidak mendaftarkan `AsyncChatEvent` dan memakai kombinasi `HARD_DENY` + `ALLOWLIST` ketat—bahkan untuk OP maupun Console.
+* **Anti-Bypass Namespace & Execute:** Variasi seperti `minecraft:gamemode` tetap terjaring, dan rantai `/execute ... run msg ...` disamarkan otomatis.
+* **Anti-Bocor Base Rahasia:** Dengan `redact-coordinates: true`, angka koordinat `X Y Z` pada `/tp`, `/fill`, `/setblock`, dan sejenisnya diubah menjadi `[XYZ]`.
+* **Anti-Silent-Disable:** Sengaja **tidak** punya command in-game untuk mematikan/mengelabui audit; mengirim pesan `STATUS` saat aktif (memuat **16 hex pertama SHA-256 JAR**) dan saat *shutdown*.
+* **Enteng di RAM & Disk:** Tanpa dependency eksternal (memakai `java.net.http.HttpClient` bawaan JDK 21), antrean memori terbatas `512` item *non-blocking*, batching 1 POST per 4 detik (maks. 15 baris / 1850 karakter), patuh rate-limit HTTP `429`, dan `"allowed_mentions": {"parse": []}` agar bebas spam `@everyone`.
 
-### Opsi 2 — Lokal (butuh JDK 21 + Maven)
+---
+
+## Cara Build `.jar` (Biar Bisa Diaudit Bareng)
+
+### Opsi 1 — Otomatis lewat GitHub Actions (Paling Disarankan)
+
+1. Buat repository **Public** di GitHub dan unggah seluruh isi paket sumber ke branch utama (`main`).
+2. Pastikan workflow `.github/workflows/build.yml` aktif (jika memakai alur unduh arsip/build yang sudah kamu pakai di repo), lalu buka tab **Actions** dan tunggu **Build AdminAudit JAR** selesai.
+3. Unduh artifact **`AdminAudit-jar`**, ekstrak, lalu masukkan **`AdminAudit-1.0.0.jar`** ke folder `plugins/`.
+4. Bagikan link repo ke pemain/donatur supaya siapa pun bisa cek kode sumber dan mencocokkan **SHA-256** yang muncul di pesan `STATUS` setiap server *boot*.
+
+### Opsi 2 — Build Lokal (JDK 21 + Maven)
+
 ```bash
 mvn -B package
-```
-Hasil: `target/AdminAudit-1.0.0.jar`.
-
-## Saran Setup Agar Pemain Benar-Benar Percaya
-1. Buat channel **`#audit-admin`** yang **read-only** untuk semua pemain.
-2. Idealnya, minta **satu pemain netral/terpercaya** memegang server Discord/webhook khusus audit (sehingga admin Minecraft tidak bisa menghapus pesan log di Discord).
-3. Isi `webhook-url` di `plugins/AdminAudit/config.yml` lalu restart server.
-4. Tetap aktifkan **CoreProtect** untuk inspeksi blok/chest/item dan cabut `OP` permanen bila menggunakan LuckPerms.
