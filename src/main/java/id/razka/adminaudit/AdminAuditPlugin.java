@@ -52,8 +52,9 @@ public final class AdminAuditPlugin extends JavaPlugin implements Listener {
         this.logOpJoin = getConfig().getBoolean("log-op-join", true);
         this.logGameModeChanges = getConfig().getBoolean("log-gamemode-changes", true);
         List<String> extraCmds = getConfig().getStringList("extra-audited-commands");
+        List<String> redactArgumentCmds = getConfig().getStringList("redact-arguments-for-commands");
 
-        this.filter = new AuditFilter(extraCmds, redactCoords);
+        this.filter = new AuditFilter(extraCmds, redactCoords, redactArgumentCmds);
         this.dispatcher = new WebhookDispatcher(webhookUrl, flushInterval, getLogger());
 
         if (!dispatcher.isConfigured()) {
