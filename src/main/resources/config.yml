@@ -1,29 +1,15 @@
-# ============================================================
-# AdminAudit v1.0.1 — Konfigurasi Privasi & Audit
-# ============================================================
-# Letakkan URL webhook Discord dari channel #audit-admin (READ-ONLY).
-# Untuk kepercayaan maksimal: minta pemain netral/terpercaya menjadi pemilik
-# server Discord atau channel webhook tersebut (admin tanpa izin Delete Message).
-# URL webhook TIDAK pernah dicetak ke console maupun latest.log.
+# AdminAudit 1.0.2-beta.1 — Privacy and audit configuration
+# Treat the Discord webhook URL as a password. Never publish it.
 webhook-url: "https://discord.com/api/webhooks/GANTI_DENGAN_ID/GANTI_DENGAN_TOKEN"
-
-# Label nama server di log Discord
 server-name: "Survival-SMP"
-
-# Jeda pengiriman batch (detik). Nilai 2-30. Satu POST bisa memuat s.d. 15 log.
 flush-interval-seconds: 4
-
-# Sembunyikan koordinat triplet, koordinat selector x=/y=/z=, dan koordinat comma-triplet
-# pada command posisi/blok agar lokasi base rahasia pemain tidak bocor.
 redact-coordinates: true
-
-# Catat saat operator (isOp()) masuk server (TANPA IP address).
 log-op-join: true
-
-# Catat perubahan gamemode yang terjadi lewat plugin/API tanpa command teks.
 log-gamemode-changes: true
 
-# Perintah TAMBAHAN yang ingin diaudit (selain daftar inti dalam source).
-# Hard-deny untuk chat/pesan bebas/kredensial tetap berlaku dan tidak dapat ditimpa.
-# Sintaks WorldEdit //set, //replace, //paste, dan command umum sejenis sudah dipantau.
+# Commands to audit in addition to the built-in allowlist.
 extra-audited-commands: []
+
+# For additional commands with free-form/private arguments, redact every argument.
+# Example: [ "customadmin" ]
+redact-arguments-for-commands: []
