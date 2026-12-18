@@ -151,4 +151,55 @@ class AuditFilterTest {
         assertEquals("give", AuditFilter.normalizeCommandName("/minecraft:give"));
         assertEquals("set", AuditFilter.normalizeCommandName("//set"));
     }
+
+    @Test
+    void freeFormArgumentsAreRedactedForRiskyBuiltInCommands() {
+        AuditFilter filter = new AuditFilter(List.of(), true);
+
+        for (String command : List.of(
+                "/nick Razka private display",
+                "/lp user Razka meta setprefix [Owner] secret",
+                "/scoreboard objectives add secret dummy {\"text\":\"private\"}",
+                "/give Razka diamond_sword{display:{Name:\"secret\"}}"
+        )) {
+            String result = filter.filterCommand(command);
+            assertNotNull(result, command);
+            assertTrue(result.contains("[arguments-redacted]"), result);
+            assertFalse(result.contains("secret"), result);
+        }
+    }
+
+    @Test
+    void configuredSensitiveArgumentCommandsAreRedacted() {
+        AuditFilter filter = new AuditFilter(List.of("customaudit"), true, List.of("customaudit"));
+
+        String result = filter.filterCommand("/customaudit player private-value");
+
+        assertNotNull(result);
+        assertTrue(result.contains("[arguments-redacted]"));
+        assertFalse(result.contains("private-value"));
+    }
+
+    @Test
+    void executeDoesNotLeakArgumentsOfSensitiveAllowedCommands() {
+        AuditFilter filter = new AuditFilter(List.of(), true);
+
+        String result = filter.filterCommand("/execute as @a run lp user Razka meta setprefix Secret");
+
+        assertNotNull(result);
+        assertTrue(result.contains("[arguments-redacted]"));
+        assertFalse(result.contains("Secret"));
+    }
+
+    @Test
+    void tabSeparatedCommandIsParsedConservatively() {
+        AuditFilter filter = new AuditFilter(List.of(), true);
+
+        assertNull(filter.filterCommand("/say\\tprivate message"));
+        String result = filter.filterCommand("/nick\\tprivate display");
+        assertNotNull(result);
+        assertTrue(result.contains("[arguments-redacted]"));
+        assertFalse(result.contains("private display"));
+    }
+
 }
