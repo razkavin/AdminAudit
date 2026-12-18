@@ -41,7 +41,7 @@ Run: mvn -B -ntp clean verify
 
 The JAR is written to target/AdminAudit-1.0.2-beta.1.jar.
 
-GitHub Actions builds the exact commit SHA that triggered the workflow, runs Maven verification, and uploads the JAR artifact.
+GitHub Actions builds the exact commit SHA that triggered the workflow, runs Maven verification, and uploads the JAR artifact. Pushing a version tag (for example, v1.0.2-beta.1) triggers the release job, which attaches the verified JAR and marks tags containing a hyphen as pre-releases.
 
 ## Install and configure
 
