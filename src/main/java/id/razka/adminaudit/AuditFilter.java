@@ -163,7 +163,8 @@ public final class AuditFilter {
         }
         if (trimmed.isEmpty()) return null;
 
-        int firstSpace = trimmed.indexOf(' ');
+        Matcher commandParts = Pattern.compile("\\s+").matcher(trimmed);
+        int firstSpace = commandParts.find() ? commandParts.start() : -1;
         String firstToken = (firstSpace >= 0) ? trimmed.substring(0, firstSpace) : trimmed;
         String args = (firstSpace >= 0) ? trimmed.substring(firstSpace) : "";
         String cmdName = normalizeCommandName(firstToken);
