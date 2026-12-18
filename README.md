@@ -1,57 +1,63 @@
-# AdminAudit v1.0.1 (Paper/Purpur 1.21.10 • Java 21)
+# AdminAudit 1.0.2-beta.1
 
-> **Audit command admin yang transparan, dengan perhatian khusus pada privasi pemain.**
+**Transparent Minecraft admin-command auditing with privacy-conscious filtering.**
 
-**AdminAudit** adalah plugin audit perintah admin, console, dan RCON untuk Minecraft. Log yang lolos filter dikirim ke Discord Webhook tanpa merekam chat pemain atau alamat IP.
+AdminAudit is a Paper/Purpur plugin that observes selected player, console, and RCON commands and sends approved audit entries to a Discord webhook. It does not register a chat listener or intentionally read player IP addresses.
 
----
+> **Beta notice:** automated build and unit tests are not live-server validation. Do not treat command filtering as a complete privacy boundary.
 
-## Fitur Utama
+## Highlights
 
-* **Tidak merekam chat/PM/kredensial:** command seperti `/msg`, `/tell`, `/w`, `/say`, `/tellraw`, `/title`, dan command autentikasi ditolak oleh hard-deny. Daftar ini tidak dapat ditimpa melalui konfigurasi. Alasan bebas pada command moderasi disamarkan, begitu pula argumen IP pada `/ban-ip` dan `/pardon-ip`.
-* **Nested execute diperiksa:** setiap tahap `execute ... run` diperiksa. Jika target command bukan command yang diizinkan atau merupakan command berisi pesan bebas, bagian setelah `run` disamarkan.
-* **Koordinat lebih terlindungi:** triplet koordinat biasa, selector `x=/y=/z=`, dan triplet koma yang digunakan antara lain oleh WorldEdit disamarkan saat `redact-coordinates: true`.
-* **WorldEdit dipantau:** sintaks `//set`, `//replace`, `//paste`, `//copy`, `//undo`, dan command umum lainnya masuk daftar pantauan.
-* **Anti-silent-disable:** plugin tidak mendaftarkan command in-game untuk mematikan audit. Pesan STATUS dikirim saat aktif dan shutdown.
-* **Hash JAR penuh:** pesan startup menyertakan SHA-256 64 karakter agar file plugin lebih mudah diverifikasi.
-* **Pengiriman asynchronous:** antrean dibatasi 512 item, batching maksimal 15 baris / 1850 karakter, backoff HTTP 429, dan `allowed_mentions` dinonaktifkan.
-* **Shutdown lebih aman:** flush dijalankan pada worker yang sama dengan scheduler, dengan batas waktu; jika masih ada log tertunda, jumlahnya dicatat di console.
-* **Tidak mencatat IP pemain** dan tidak mendaftarkan listener chat.
+- Hard-denies common chat, private-message, authentication, and credential commands.
+- Uses an allowlist for commands selected for auditing.
+- Redacts moderation reasons and IP arguments for supported moderation commands.
+- Redacts all arguments for selected commands whose arguments may contain free-form text, metadata, display names, NBT, or permission values.
+- Supports additional command names through extra-audited-commands.
+- Redacts common coordinate forms when coordinate redaction is enabled.
+- Uses a bounded asynchronous queue, batched Discord requests, rate-limit backoff, and bounded shutdown flushing.
+- Includes a SHA-256 digest of the plugin JAR in the startup status message.
 
----
+## Privacy and filtering limitations
+
+- Minecraft and plugin command grammars vary. This is a conservative text filter, not a complete parser for every Bukkit/Paper/plugin command tree.
+- A command not on the allowlist is not audited. Before adding a command, review its arguments. If any argument might contain private/free-form text, configure full-argument redaction for it.
+- Built-in argument redaction may reduce useful detail in audit entries. This is intentional when privacy risk is higher.
+- Nested execute commands that are unknown or potentially sensitive are redacted conservatively. Complex syntax may not be fully understood.
+- Coordinate redaction covers common textual patterns, not every plugin-specific coordinate representation.
+- Events do not reveal every change made directly through another plugin's API. Complete coverage requires plugin-specific integrations.
+- Discord outages, rate limits, queue overflow, or server termination can result in missing entries. The queue is in-memory and is not crash-persistent.
+- A webhook URL is a secret. Never commit a real webhook URL or share it publicly.
+
+## Requirements
+
+- Java 21
+- Paper/Purpur 1.21.10 (the API target used for this build)
+
+Compatibility with other server versions is not guaranteed until tested.
 
 ## Build
 
-### GitHub Actions
+Run: mvn -B -ntp clean verify
 
-Setiap push ke `main`, `master`, atau branch `fix/**`, serta setiap Pull Request menuju `main` / `master`, menjalankan:
+The JAR is written to target/AdminAudit-1.0.2-beta.1.jar.
 
-```bash
-mvn -B -ntp clean verify
-```
+GitHub Actions builds the exact commit SHA that triggered the workflow, runs Maven verification, and uploads the JAR artifact.
 
-Workflow menggunakan checkout commit yang benar-benar memicu build, bukan mengunduh branch `main` secara terpisah. Artifact JAR tersedia pada tab Actions jika build berhasil.
+## Install and configure
 
-### Build Lokal (JDK 21 + Maven)
+1. Place the JAR in the server's plugins directory.
+2. Start the server once to generate plugins/AdminAudit/config.yml.
+3. Stop the server and put the Discord webhook URL in webhook-url.
+4. Review the allowlist and redaction settings before enabling the plugin.
+5. Restart and inspect the console and audit channel.
 
-```bash
-mvn -B clean verify
-```
+Example additional settings:
 
-Hasil build: `target/AdminAudit-1.0.1.jar`.
+    extra-audited-commands:
+      - customadmin
+    redact-arguments-for-commands:
+      - customadmin
 
----
+## Development status
 
-## Konfigurasi
-
-Edit `plugins/AdminAudit/config.yml`, masukkan URL webhook Discord, lalu restart server. Jangan membagikan URL webhook karena URL tersebut bertindak seperti kredensial.
-
-`extra-audited-commands` menerima nama command tambahan. Hard-deny untuk chat, pesan bebas, dan kredensial selalu menang.
-
-## Batasan yang Perlu Diketahui
-
-* Plugin hanya mengaudit command yang terdaftar di allowlist; command dari plugin lain perlu ditambahkan melalui `extra-audited-commands`.
-* Command nested yang tidak dikenal melalui `/execute` disamarkan, bukan dicatat mentah.
-* Shutdown flush memiliki batas waktu. Jika Discord tidak tersedia atau rate-limit melampaui batas tersebut, sebagian log mungkin belum terkirim; jumlah yang tersisa akan diperingatkan di console.
-* Audit melalui event command tidak dapat menjamin pencatatan setiap perubahan yang dilakukan plugin lain secara langsung melalui API. Untuk itu diperlukan listener/integrasi khusus per plugin.
-
+This is a beta candidate. Automated unit tests do not replace integration tests on a real Paper/Purpur server. Report compatibility issues with the exact server build, Java version, and relevant console error (never include the webhook URL).
