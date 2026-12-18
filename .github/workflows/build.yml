@@ -20,9 +20,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout exact triggering commit
+      - name: Checkout triggering branch
         uses: actions/checkout@v4
         with:
+          # Use the branch ref instead of a synthetic/unadvertised commit SHA.
+          ref: ${{ github.head_ref || github.ref_name }}
           persist-credentials: false
 
       - name: Set up Java 21
