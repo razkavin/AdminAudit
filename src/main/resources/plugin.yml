@@ -1,5 +1,5 @@
 name: AdminAudit
-version: 1.0.1
+version: 1.0.2-beta.1
 main: id.razka.adminaudit.AdminAuditPlugin
 api-version: '1.21'
 author: Razka
