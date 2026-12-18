@@ -8,21 +8,22 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main branch
+      - name: Download repo source
         run: |
-          git init
-          git remote add origin https://github.com/razkavin/AdminAudit.git
-          git fetch --depth 1 origin main
-          git checkout -B main FETCH_HEAD
+          set -e
+          curl -fsSL "https://codeload.github.com/razkavin/AdminAudit/tar.gz/refs/heads/main" -o repo.tar.gz
+          mkdir -p src_repo
+          tar -xzf repo.tar.gz -C src_repo --strip-components=1
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
           cache: 'maven'
+          cache-dependency-path: src_repo/pom.xml
       - name: Build plugin
-        run: mvn -B package --file pom.xml
+        run: mvn -B package --file src_repo/pom.xml
       - name: Upload JAR artifact
         uses: actions/upload-artifact@v4
         with:
           name: AdminAudit-jar
-          path: target/AdminAudit-*.jar
+          path: src_repo/target/AdminAudit-*.jar
