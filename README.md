@@ -1,40 +1,63 @@
-# AdminAudit v1.0.0 (Paper/Purpur 1.21.10 • Java 21)
+# AdminAudit 1.0.2-beta.1
 
-> **"Katanya nggak pakai creative/give, tapi kok base orang lain tiba-tiba rata? Katanya 'cuma nyalain server', tapi kok hash plugin-nya beda?"**
+**Transparent Minecraft admin-command auditing with privacy-conscious filtering.**
 
-**AdminAudit** adalah plugin audit perintah admin, console, dan RCON untuk Minecraft yang dirancang buat satu masalah klasik: **trust issue** antara pemain, admin, dan pihak yang "modalin" atau pegang akses panel server. Semua log sensitif dikirim ke **Discord Webhook** secara ringan—tanpa menyentuh chat publik, private message (`/msg`, `/w`, `/tell`, `/r`), password, maupun IP pemain.
+AdminAudit is a Paper/Purpur plugin that observes selected player, console, and RCON commands and sends approved audit entries to a Discord webhook. It does not register a chat listener or intentionally read player IP addresses.
 
----
+> **Beta notice:** automated build and unit tests are not live-server validation. Do not treat command filtering as a complete privacy boundary.
 
-## Kenapa Ini Relate Buat Pemain & "Yang Modalin" Server?
+## Highlights
 
-* **Buat pemain yang trauma kena admin nakal:** Nggak ada lagi drama *trust me bro* pas ada yang tiba-tiba punya item aneh atau *rollback* sepihak. Perintah berisiko kelihatan jejaknya.
-* **Buat yang modalin patungan hosting:** Kamu bayar server, tapi belum tentu kamu pegang kendali penuh kalau ada co-owner atau admin lain. Minimal ada alarm kalau server dinyalakan/dimatikan dan file plugin-nya diutak-atik.
-* **Buat admin yang memang jujur:** Justru paling diuntungkan. Kalau memang bersih, log terbuka bikin reputasi aman dan nggak gampang dituduh tiap ada *raid*.
-* **Tetap jaga privasi:** Transparan soal *abuse*, bukan ngintip obrolan pribadi atau bocorin koordinat base rahasia.
+- Hard-denies common chat, private-message, authentication, and credential commands.
+- Uses an allowlist for commands selected for auditing.
+- Redacts moderation reasons and IP arguments for supported moderation commands.
+- Redacts all arguments for selected commands whose arguments may contain free-form text, metadata, display names, NBT, or permission values.
+- Supports additional command names through extra-audited-commands.
+- Redacts common coordinate forms when coordinate redaction is enabled.
+- Uses a bounded asynchronous queue, batched Discord requests, rate-limit backoff, and bounded shutdown flushing.
+- Includes a SHA-256 digest of the plugin JAR in the startup status message.
 
----
+## Privacy and filtering limitations
 
-## Fitur Utama
+- Minecraft and plugin command grammars vary. This is a conservative text filter, not a complete parser for every Bukkit/Paper/plugin command tree.
+- A command not on the allowlist is not audited. Before adding a command, review its arguments. If any argument might contain private/free-form text, configure full-argument redaction for it.
+- Built-in argument redaction may reduce useful detail in audit entries. This is intentional when privacy risk is higher.
+- Nested execute commands that are unknown or potentially sensitive are redacted conservatively. Complex syntax may not be fully understood.
+- Coordinate redaction covers common textual patterns, not every plugin-specific coordinate representation.
+- Events do not reveal every change made directly through another plugin's API. Complete coverage requires plugin-specific integrations.
+- Discord outages, rate limits, queue overflow, or server termination can result in missing entries. The queue is in-memory and is not crash-persistent.
+- A webhook URL is a secret. Never commit a real webhook URL or share it publicly.
 
-* **Zero Spyware (Tanpa Chat/PM/IP):** Tidak mendaftarkan `AsyncChatEvent` dan memakai kombinasi `HARD_DENY` + `ALLOWLIST` ketat—bahkan untuk OP maupun Console.
-* **Anti-Bypass Namespace & Execute:** Variasi seperti `minecraft:gamemode` tetap terjaring, dan rantai `/execute ... run msg ...` disamarkan otomatis.
-* **Anti-Bocor Base Rahasia:** Dengan `redact-coordinates: true`, angka koordinat `X Y Z` pada `/tp`, `/fill`, `/setblock`, dan sejenisnya diubah menjadi `[XYZ]`.
-* **Anti-Silent-Disable:** Sengaja **tidak** punya command in-game untuk mematikan/mengelabui audit; mengirim pesan `STATUS` saat aktif (memuat **16 hex pertama SHA-256 JAR**) dan saat *shutdown*.
-* **Enteng di RAM & Disk:** Tanpa dependency eksternal (memakai `java.net.http.HttpClient` bawaan JDK 21), antrean memori terbatas `512` item *non-blocking*, batching 1 POST per 4 detik (maks. 15 baris / 1850 karakter), patuh rate-limit HTTP `429`, dan `"allowed_mentions": {"parse": []}` agar bebas spam `@everyone`.
+## Requirements
 
----
+- Java 21
+- Paper/Purpur 1.21.10 (the API target used for this build)
 
-## Cara Build `.jar` (Biar Bisa Diaudit Bareng)
+Compatibility with other server versions is not guaranteed until tested.
 
-### Opsi 1 — Otomatis lewat GitHub Actions (Paling Disarankan)
+## Build
 
-1. Buat repository **Public** di GitHub dan unggah seluruh isi paket sumber ke branch utama (`main`).
-2. Pastikan workflow `.github/workflows/build.yml` aktif (jika memakai alur unduh arsip/build yang sudah kamu pakai di repo), lalu buka tab **Actions** dan tunggu **Build AdminAudit JAR** selesai.
-3. Unduh artifact **`AdminAudit-jar`**, ekstrak, lalu masukkan **`AdminAudit-1.0.0.jar`** ke folder `plugins/`.
-4. Bagikan link repo ke pemain/donatur supaya siapa pun bisa cek kode sumber dan mencocokkan **SHA-256** yang muncul di pesan `STATUS` setiap server *boot*.
+Run: mvn -B -ntp clean verify
 
-### Opsi 2 — Build Lokal (JDK 21 + Maven)
+The JAR is written to target/AdminAudit-1.0.2-beta.1.jar.
 
-```bash
-mvn -B package
+GitHub Actions builds the exact commit SHA that triggered the workflow, runs Maven verification, and uploads the JAR artifact. Pushing a version tag (for example, v1.0.2-beta.1) triggers the release job, which attaches the verified JAR and marks tags containing a hyphen as pre-releases.
+
+## Install and configure
+
+1. Place the JAR in the server's plugins directory.
+2. Start the server once to generate plugins/AdminAudit/config.yml.
+3. Stop the server and put the Discord webhook URL in webhook-url.
+4. Review the allowlist and redaction settings before enabling the plugin.
+5. Restart and inspect the console and audit channel.
+
+Example additional settings:
+
+    extra-audited-commands:
+      - customadmin
+    redact-arguments-for-commands:
+      - customadmin
+
+## Development status
+
+This is a beta candidate. Automated unit tests do not replace integration tests on a real Paper/Purpur server. Report compatibility issues with the exact server build, Java version, and relevant console error (never include the webhook URL).

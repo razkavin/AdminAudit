@@ -1,29 +1,67 @@
 name: Build AdminAudit JAR
+
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master, 'fix/**']
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Download repo source
+      - name: Download exact triggering commit
+        env:
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          set -e
-          curl -fsSL "https://codeload.github.com/razkavin/AdminAudit/tar.gz/refs/heads/main" -o repo.tar.gz
+          set -euo pipefail
+          archive_url="https://codeload.github.com/${SOURCE_REPO}/tar.gz/${SOURCE_SHA}"
+          curl --fail --location --silent --show-error "${archive_url}" --output source.tar.gz
           mkdir -p src_repo
-          tar -xzf repo.tar.gz -C src_repo --strip-components=1
-      - uses: actions/setup-java@v4
+          tar -xzf source.tar.gz -C src_repo --strip-components=1
+          test -f src_repo/pom.xml
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '21'
-          cache: 'maven'
+          cache: maven
           cache-dependency-path: src_repo/pom.xml
-      - name: Build plugin
-        run: mvn -B package --file src_repo/pom.xml
+
+      - name: Build and run tests
+        run: mvn -B -ntp -f src_repo/pom.xml clean verify
+
       - name: Upload JAR artifact
         uses: actions/upload-artifact@v4
         with:
           name: AdminAudit-jar
           path: src_repo/target/AdminAudit-*.jar
+          if-no-files-found: error
+
+  publish-prerelease:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: AdminAudit-jar
+          path: dist
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/AdminAudit-*.jar
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true

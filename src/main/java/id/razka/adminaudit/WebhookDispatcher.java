@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -20,20 +21,27 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Pengirim Webhook Discord asynchronous + bounded queue + batching + backoff HTTP 429.
- * - Tanpa library eksternal (murni JDK 21 java.net.http.HttpClient).
- * - Tidak pernah memblokir main thread server (offer() non-blocking).
- * - Tidak pernah mencetak URL webhook ke log konsol.
+ * Pengirim webhook Discord asynchronous dengan bounded queue, batching, dan backoff 429.
+ * Seluruh state batch hanya diakses oleh satu worker executor untuk menghindari race
+ * antara scheduler dan proses shutdown.
  */
 public final class WebhookDispatcher {
 
     private static final int QUEUE_CAPACITY = 512;
     private static final int MAX_LINES_PER_BATCH = 15;
-    private static final int MAX_BODY_CHARS = 1850; // di bawah batas 2000 char Discord
+    private static final int MAX_BODY_CHARS = 1850;
+    private static final int NORMAL_REQUEST_TIMEOUT_SECONDS = 5;
+    private static final int SHUTDOWN_REQUEST_TIMEOUT_SECONDS = 2;
+    private static final long SHUTDOWN_DRAIN_SECONDS = 7;
+    private static final long SHUTDOWN_AWAIT_SECONDS = 10;
+
     private static final Set<String> ALLOWED_HOSTS = Set.of(
             "discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"
     );
-    private static final Pattern RETRY_AFTER_JSON = Pattern.compile("\"retry_after\"\\s*:\\s*(\\d+(?:\\.\\d+)?)");
+    private static final Pattern RETRY_AFTER_JSON =
+            Pattern.compile("\"retry_after\"\\s*:\\s*(\\d+(?:\\.\\d+)?)");
+    private static final Pattern WEBHOOK_PATH =
+            Pattern.compile("^/api/webhooks/\\d+/[A-Za-z0-9._-]+/?$");
 
     private final URI webhookUri;
     private final HttpClient httpClient;
@@ -43,6 +51,7 @@ public final class WebhookDispatcher {
     private final Logger logger;
     private final int flushIntervalSeconds;
 
+    // Diakses hanya oleh thread AdminAudit-Webhook.
     private String pendingBatch = null;
     private long nextAllowedPostMs = 0L;
     private long lastErrorLogMs = 0L;
@@ -70,9 +79,14 @@ public final class WebhookDispatcher {
             String scheme = uri.getScheme();
             String host = uri.getHost();
             String path = uri.getPath();
+
             if (scheme == null || !scheme.equalsIgnoreCase("https")) return null;
             if (host == null || !ALLOWED_HOSTS.contains(host.toLowerCase(Locale.ROOT))) return null;
-            if (path == null || !path.startsWith("/api/webhooks/")) return null;
+            if (uri.getUserInfo() != null) return null;
+            if (uri.getPort() != -1 && uri.getPort() != 443) return null;
+            if (uri.getQuery() != null || uri.getFragment() != null) return null;
+            if (path == null || !WEBHOOK_PATH.matcher(path).matches()) return null;
+
             return uri;
         } catch (IllegalArgumentException ex) {
             return null;
@@ -100,6 +114,20 @@ public final class WebhookDispatcher {
         }
     }
 
+    private void enqueueShutdownMessage(String line) {
+        if (line == null || line.isBlank()) return;
+        if (queue.offer(line)) return;
+
+        // Prioritaskan penanda shutdown. Jika antrean penuh, buang satu item tertua
+        // dan hitung sebagai dropped agar kehilangan log tetap terlihat.
+        if (queue.poll() != null) {
+            droppedCount.incrementAndGet();
+        }
+        if (!queue.offer(line)) {
+            droppedCount.incrementAndGet();
+        }
+    }
+
     private void flushSafe() {
         try {
             flushInternal(false);
@@ -108,16 +136,21 @@ public final class WebhookDispatcher {
         }
     }
 
-    private void flushInternal(boolean shuttingDown) {
-        if (!isConfigured()) return;
+    /**
+     * Mengirim maksimal satu batch. false berarti belum aman/berhasil untuk lanjut
+     * (misalnya rate-limit atau kegagalan jaringan); true berarti batch sudah diproses.
+     */
+    private boolean flushInternal(boolean shuttingDown) {
+        if (!isConfigured()) return true;
 
-        // Hormati rate-limit 429 sebelum mengirim batch baru.
         if (pendingBatch != null) {
-            if (!shuttingDown && System.currentTimeMillis() < nextAllowedPostMs) {
-                return;
+            if (System.currentTimeMillis() < nextAllowedPostMs) {
+                return false;
             }
-            if (!postJson(pendingBatch, shuttingDown ? 2 : 6)) {
-                return;
+            if (!postJson(pendingBatch, shuttingDown
+                    ? SHUTDOWN_REQUEST_TIMEOUT_SECONDS
+                    : NORMAL_REQUEST_TIMEOUT_SECONDS)) {
+                return false;
             }
             pendingBatch = null;
         }
@@ -140,14 +173,19 @@ public final class WebhookDispatcher {
             currentLen += added;
         }
 
-        if (lines.isEmpty()) return;
+        if (lines.isEmpty()) return true;
 
         String body = "```\n" + String.join("\n", lines) + "\n```";
-        String payload = "{\"content\":\"" + jsonEscape(body) + "\",\"allowed_mentions\":{\"parse\":[]}}";
+        String payload = "{\"content\":\"" + jsonEscape(body)
+                + "\",\"allowed_mentions\":{\"parse\":[]}}";
 
-        if (!postJson(payload, shuttingDown ? 2 : 6)) {
+        if (!postJson(payload, shuttingDown
+                ? SHUTDOWN_REQUEST_TIMEOUT_SECONDS
+                : NORMAL_REQUEST_TIMEOUT_SECONDS)) {
             pendingBatch = payload;
+            return false;
         }
+        return true;
     }
 
     private boolean postJson(String payload, int timeoutSeconds) {
@@ -158,17 +196,21 @@ public final class WebhookDispatcher {
                     .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
                     .build();
 
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response = httpClient.send(
+                    request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             int code = response.statusCode();
+
             if (code >= 200 && code < 300) {
                 return true;
             }
             if (code == 429) {
                 long waitMs = parseRetryAfterMs(response);
                 nextAllowedPostMs = System.currentTimeMillis() + waitMs;
-                throttledWarn("Discord webhook kena rate-limit (429), tahan " + (waitMs / 1000.0) + " detik.");
+                throttledWarn("Discord webhook kena rate-limit (429), tahan "
+                        + (waitMs / 1000.0) + " detik.");
                 return false;
             }
+
             throttledWarn("Discord webhook menolak kiriman (HTTP " + code + "). Periksa URL webhook.");
             // Jangan retry selamanya untuk 4xx permanen (selain 429).
             return code >= 400 && code < 500;
@@ -191,12 +233,13 @@ public final class WebhookDispatcher {
                 // fallback ke body JSON
             }
         }
+
         String body = response.body();
         if (body != null) {
-            Matcher m = RETRY_AFTER_JSON.matcher(body);
-            if (m.find()) {
+            Matcher matcher = RETRY_AFTER_JSON.matcher(body);
+            if (matcher.find()) {
                 try {
-                    return clampDelayMs(Double.parseDouble(m.group(1)));
+                    return clampDelayMs(Double.parseDouble(matcher.group(1)));
                 } catch (NumberFormatException ignored) {
                     // fallback default
                 }
@@ -218,23 +261,52 @@ public final class WebhookDispatcher {
         }
     }
 
+    private void flushRemainingOnShutdown() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SHUTDOWN_DRAIN_SECONDS);
+
+        while (System.nanoTime() < deadline) {
+            if (queue.isEmpty() && pendingBatch == null && droppedCount.get() == 0) {
+                return;
+            }
+            if (!flushInternal(true)) {
+                break;
+            }
+        }
+
+        int queued = queue.size();
+        int pending = pendingBatch == null ? 0 : 1;
+        int dropped = droppedCount.get();
+        if (queued > 0 || pending > 0 || dropped > 0) {
+            logger.warning("[AdminAudit] Shutdown selesai dengan log yang belum terkirim: "
+                    + queued + " antrean, " + pending + " batch tertunda, " + dropped
+                    + " log terlewat. Periksa koneksi/rate-limit Discord.");
+        }
+    }
+
     public void shutdownAndFlush(String finalMessage) {
         if (!isConfigured()) {
             executor.shutdownNow();
             return;
         }
-        enqueue(finalMessage);
+
+        enqueueShutdownMessage(finalMessage);
+
+        try {
+            // Drain dijalankan oleh worker yang sama dengan scheduler sehingga tidak
+            // ada akses bersamaan ke pendingBatch / rate-limit state.
+            executor.execute(this::flushRemainingOnShutdown);
+        } catch (RejectedExecutionException ex) {
+            logger.warning("[AdminAudit] Tidak dapat menjadwalkan flush shutdown: executor sudah berhenti.");
+        }
+
         executor.shutdown();
         try {
-            // Kirim sisa antrean cepat agar shutdown server tidak tertahan bila Discord sedang gangguan.
-            flushInternal(true);
-            if (!queue.isEmpty() && pendingBatch == null) {
-                flushInternal(true);
+            if (!executor.awaitTermination(SHUTDOWN_AWAIT_SECONDS, TimeUnit.SECONDS)) {
+                logger.warning("[AdminAudit] Batas waktu flush shutdown tercapai; menghentikan worker.");
+                executor.shutdownNow();
             }
-            executor.awaitTermination(2, TimeUnit.SECONDS);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-        } finally {
             executor.shutdownNow();
         }
     }
