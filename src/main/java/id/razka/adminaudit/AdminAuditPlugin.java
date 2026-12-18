@@ -153,7 +153,7 @@ public final class AdminAuditPlugin extends JavaPlugin implements Listener {
                     md.update(buf, 0, n);
                 }
             }
-            return HexFormat.of().formatHex(md.digest()).substring(0, 16);
+            return HexFormat.of().formatHex(md.digest());
         } catch (Exception ex) {
             return "error";
         }

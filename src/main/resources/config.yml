@@ -1,5 +1,5 @@
 # ============================================================
-# AdminAudit v1.0.0 — Konfigurasi Ringan & Anti-Bocor Chat
+# AdminAudit v1.0.1 — Konfigurasi Privasi & Audit
 # ============================================================
 # Letakkan URL webhook Discord dari channel #audit-admin (READ-ONLY).
 # Untuk kepercayaan maksimal: minta pemain netral/terpercaya menjadi pemilik
@@ -13,8 +13,8 @@ server-name: "Survival-SMP"
 # Jeda pengiriman batch (detik). Nilai 2-30. Satu POST bisa memuat s.d. 15 log.
 flush-interval-seconds: 4
 
-# Sembunyikan triplet koordinat (X Y Z) pada perintah seperti /tp, /setblock, /fill,
-# /clone, /summon agar lokasi base rahasia pemain tidak bocor ke channel publik.
+# Sembunyikan koordinat triplet, koordinat selector x=/y=/z=, dan koordinat comma-triplet
+# pada command posisi/blok agar lokasi base rahasia pemain tidak bocor.
 redact-coordinates: true
 
 # Catat saat operator (isOp()) masuk server (TANPA IP address).
@@ -23,7 +23,7 @@ log-op-join: true
 # Catat perubahan gamemode yang terjadi lewat plugin/API tanpa command teks.
 log-gamemode-changes: true
 
-# Perintah TAMBAHAN yang ingin diaudit (selain daftar inti hardcoded di source code).
-# Catatan: daftar inti anti-cheat & perintah admin TIDAK bisa dihapus lewat config.
-# Perintah chat/PM/login tetap selalu diblokir (hard-deny) walau ditambahkan di sini.
+# Perintah TAMBAHAN yang ingin diaudit (selain daftar inti dalam source).
+# Hard-deny untuk chat/pesan bebas/kredensial tetap berlaku dan tidak dapat ditimpa.
+# Sintaks WorldEdit //set, //replace, //paste, dan command umum sejenis sudah dipantau.
 extra-audited-commands: []
