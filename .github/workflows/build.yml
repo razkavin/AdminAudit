@@ -20,12 +20,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout triggering branch
-        uses: actions/checkout@v4
-        with:
-          # Use the branch ref instead of a synthetic/unadvertised commit SHA.
-          ref: ${{ github.head_ref || github.ref_name }}
-          persist-credentials: false
+      - name: Download source for the triggering ref
+        env:
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          SOURCE_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          archive_url="https://codeload.github.com/${SOURCE_REPO}/tar.gz/refs/heads/${SOURCE_REF}"
+          curl --fail --location --silent --show-error "${archive_url}" --output source.tar.gz
+          mkdir -p src_repo
+          tar -xzf source.tar.gz -C src_repo --strip-components=1
+          test -f src_repo/pom.xml
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -33,14 +38,14 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-          cache-dependency-path: pom.xml
+          cache-dependency-path: src_repo/pom.xml
 
       - name: Build and run tests
-        run: mvn -B -ntp clean verify
+        run: mvn -B -ntp -f src_repo/pom.xml clean verify
 
       - name: Upload JAR artifact
         uses: actions/upload-artifact@v4
         with:
           name: AdminAudit-jar
-          path: target/AdminAudit-*.jar
+          path: src_repo/target/AdminAudit-*.jar
           if-no-files-found: error
