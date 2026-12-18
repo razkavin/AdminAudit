@@ -8,7 +8,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout main branch
+        run: |
+          git init
+          git remote add origin https://github.com/razkavin/AdminAudit.git
+          git fetch --depth 1 origin main
+          git checkout -B main FETCH_HEAD
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
