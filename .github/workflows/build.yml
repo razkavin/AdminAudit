@@ -2,14 +2,10 @@ name: Build AdminAudit JAR
 
 on:
   push:
-    branches:
-      - main
-      - master
-      - 'fix/**'
+    branches: [main, master, 'fix/**']
+    tags: ['v*']
   pull_request:
-    branches:
-      - main
-      - master
+    branches: [main, master]
   workflow_dispatch:
 
 permissions:
@@ -20,13 +16,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Download source for the triggering ref
+      - name: Download exact triggering commit
         env:
           SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          SOURCE_REF: ${{ github.head_ref || github.ref_name }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          archive_url="https://codeload.github.com/${SOURCE_REPO}/tar.gz/refs/heads/${SOURCE_REF}"
+          archive_url="https://codeload.github.com/${SOURCE_REPO}/tar.gz/${SOURCE_SHA}"
           curl --fail --location --silent --show-error "${archive_url}" --output source.tar.gz
           mkdir -p src_repo
           tar -xzf source.tar.gz -C src_repo --strip-components=1
