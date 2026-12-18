@@ -9,12 +9,11 @@ import java.util.regex.Pattern;
 
 /**
  * Filter ketat berbasis HARD-DENY terlebih dahulu lalu ALLOWLIST.
- * Pesan publik/privat, kredensial, dan command berisi teks bebas tidak dicatat.
- * Namespace dan command bertanda // (WorldEdit) dinormalisasi sebelum diperiksa.
+ * Perintah dengan argumen yang mungkin berisi teks bebas dapat disamarkan penuh.
  */
 public final class AuditFilter {
 
-    // Tidak boleh ditimpa oleh extra-audited-commands.
+    // Tidak boleh ditimpa oleh konfigurasi.
     public static final Set<String> HARD_DENY = Set.of(
             "msg", "tell", "w", "whisper", "r", "reply", "m", "pm", "dm",
             "emsg", "etell", "ew", "ewhisper", "er", "ereply", "mail", "email",
@@ -24,7 +23,6 @@ public final class AuditFilter {
             "password", "passwd", "unregister", "auth", "authme", "2fa", "totp"
     );
 
-    // Perintah inti admin/moderasi/CoreProtect/LuckPerms/Minecraft.
     public static final Set<String> CORE_ALLOW = Set.of(
             "gamemode", "gm", "gmc", "gms", "gma", "gmsp",
             "give", "item", "i", "loot", "clear", "invsee", "ec", "enderchest",
@@ -42,8 +40,6 @@ public final class AuditFilter {
             "co", "coreprotect", "core"
     );
 
-    // Hanya aktif untuk sintaks //command milik WorldEdit, agar command plugin lain
-    // yang kebetulan bernama "set", "replace", dan sebagainya tidak ikut diizinkan.
     private static final Set<String> WORLD_EDIT_ALLOW = Set.of(
             "set", "replace", "walls", "faces", "outline", "overlay", "naturalize",
             "flora", "forest", "paste", "copy", "cut", "schem", "schematic",
@@ -56,10 +52,17 @@ public final class AuditFilter {
             "sel", "desel", "deselect"
     );
 
-    // Simpan informasi tindakan, tetapi jangan kirim IP atau alasan bebas ke webhook.
     private static final Set<String> IP_ARGUMENT_COMMANDS = Set.of("ban-ip", "pardon-ip");
     private static final Set<String> REASON_COMMANDS = Set.of(
             "ban", "tempban", "kick", "mute", "tempmute", "warn"
+    );
+
+    // Argumen command ini bisa memuat nama tampilan, prefix/suffix, NBT, atau teks bebas.
+    // Nama tindakan tetap dicatat, tetapi seluruh argumen disamarkan.
+    private static final Set<String> BUILTIN_REDACT_ARGUMENT_COMMANDS = Set.of(
+            "nick", "lp", "luckperms", "perm", "permissions", "pex",
+            "scoreboard", "data", "attribute", "tag", "advancement",
+            "give", "item", "loot", "bossbar"
     );
 
     private static final Set<String> COORD_COMMANDS = Set.of(
@@ -71,43 +74,57 @@ public final class AuditFilter {
 
     private static final String COORD_TOKEN =
             "(?:-?\\d+(?:\\.\\d+)?|~(?:-?\\d+(?:\\.\\d+)?)?|\\^(?:-?\\d+(?:\\.\\d+)?)?)";
-
-    // Bentuk command biasa: /tp @s 120 64 -30 atau /execute positioned ~ ~1 ~ run ...
     private static final Pattern XYZ_PATTERN = Pattern.compile(
             "(?<!\\S)" + COORD_TOKEN + "\\s+" + COORD_TOKEN + "\\s+" + COORD_TOKEN + "(?=\\s|$)"
     );
-
-    // Bentuk selector: @e[x=120,y=64,z=-30]
     private static final Pattern SELECTOR_COORDINATE_PATTERN = Pattern.compile(
             "(?i)([xyz]=)" + COORD_TOKEN + "(?=\\s|,|\\]|$)"
     );
-
-    // Bentuk WorldEdit: //pos1 120,64,-30
     private static final Pattern COMMA_XYZ_PATTERN = Pattern.compile(
             "(?<![A-Za-z0-9_])" + COORD_TOKEN + "\\s*,\\s*" + COORD_TOKEN
                     + "\\s*,\\s*" + COORD_TOKEN + "(?![A-Za-z0-9_])"
     );
 
-    // Menemukan tiap tahap "run <command>" dalam execute bertingkat.
+    // Terima satu atau dua slash supaya /execute run //set tidak lolos dari pemeriksaan.
     private static final Pattern EXECUTE_RUN_PATTERN = Pattern.compile(
-            "(?i)\\brun\\s+/?([a-z0-9_:-]+)"
+            "(?i)\\brun\\s+/{0,2}([a-z0-9_:-]+)"
     );
 
     private final Set<String> effectiveAllow;
+    private final Set<String> redactArgumentCommands;
     private final boolean redactCoordinates;
 
     public AuditFilter(Iterable<String> extraAllowed, boolean redactCoordinates) {
+        this(extraAllowed, redactCoordinates, null);
+    }
+
+    public AuditFilter(
+            Iterable<String> extraAllowed,
+            boolean redactCoordinates,
+            Iterable<String> extraRedactedArguments
+    ) {
         Set<String> merged = new HashSet<>(CORE_ALLOW);
         if (extraAllowed != null) {
             for (String raw : extraAllowed) {
                 if (raw == null) continue;
-                String normalized = normalizeCommandName(raw.trim());
+                String normalized = normalizeCommandName(raw);
                 if (!normalized.isEmpty() && !HARD_DENY.contains(normalized)) {
                     merged.add(normalized);
                 }
             }
         }
         this.effectiveAllow = Collections.unmodifiableSet(merged);
+
+        Set<String> redacted = new HashSet<>(BUILTIN_REDACT_ARGUMENT_COMMANDS);
+        if (extraRedactedArguments != null) {
+            for (String raw : extraRedactedArguments) {
+                if (raw == null) continue;
+                String normalized = normalizeCommandName(raw);
+                if (!normalized.isEmpty()) redacted.add(normalized);
+            }
+        }
+        // Hard-deny commands stay hard-denied; this set only affects allowed commands.
+        this.redactArgumentCommands = Collections.unmodifiableSet(redacted);
         this.redactCoordinates = redactCoordinates;
     }
 
@@ -133,8 +150,8 @@ public final class AuditFilter {
     }
 
     /**
-     * Mengembalikan command yang aman untuk webhook, atau null jika command
-     * tidak diaudit / berisi chat, pesan bebas, atau kredensial.
+     * Mengembalikan command aman untuk webhook, atau null jika command tidak diaudit.
+     * Format nested yang tidak dikenal selalu disamarkan (fail closed).
      */
     public String filterCommand(String rawCommand) {
         if (rawCommand == null) return null;
@@ -151,19 +168,12 @@ public final class AuditFilter {
         String args = (firstSpace >= 0) ? trimmed.substring(firstSpace) : "";
         String cmdName = normalizeCommandName(firstToken);
 
-        if (HARD_DENY.contains(cmdName)) {
-            return null;
-        }
+        if (HARD_DENY.contains(cmdName)) return null;
 
         boolean allowed = effectiveAllow.contains(cmdName)
                 || (worldEditSyntax && WORLD_EDIT_ALLOW.contains(cmdName));
-        if (!allowed) {
-            return null;
-        }
+        if (!allowed) return null;
 
-        // /execute dapat menjalankan command apa pun. Periksa setiap "run", termasuk
-        // execute di dalam execute. Jika target bukan command audit yang aman, buang
-        // seluruh bagian setelah run agar teks pesan/argumen rahasia tidak bocor.
         if (cmdName.equals("execute") && !args.isEmpty()) {
             Matcher execMatcher = EXECUTE_RUN_PATTERN.matcher(args);
             while (execMatcher.find()) {
@@ -172,7 +182,9 @@ public final class AuditFilter {
                     args = args.substring(0, execMatcher.start()) + "run [subcommand-redacted]";
                     break;
                 }
-                if (IP_ARGUMENT_COMMANDS.contains(subCmd) || REASON_COMMANDS.contains(subCmd)) {
+                if (IP_ARGUMENT_COMMANDS.contains(subCmd)
+                        || REASON_COMMANDS.contains(subCmd)
+                        || redactArgumentCommands.contains(subCmd)) {
                     args = args.substring(0, execMatcher.start())
                             + "run " + subCmd + " [arguments-redacted]";
                     break;
@@ -185,6 +197,8 @@ public final class AuditFilter {
         } else if (REASON_COMMANDS.contains(cmdName)) {
             int keepTokens = (cmdName.equals("tempban") || cmdName.equals("tempmute")) ? 2 : 1;
             args = redactTrailingReason(args, keepTokens);
+        } else if (redactArgumentCommands.contains(cmdName) && !args.isBlank()) {
+            args = " [arguments-redacted]";
         }
 
         if (redactCoordinates && COORD_COMMANDS.contains(cmdName) && !args.isEmpty()) {
@@ -217,7 +231,7 @@ public final class AuditFilter {
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
             if (c == '`') {
-                sb.append('\''); // cegah breakout dari Markdown code block
+                sb.append('\'');
             } else if (c < 32 || c == 127) {
                 sb.append(' ');
             } else {
