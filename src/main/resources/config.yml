@@ -1,0 +1,29 @@
+# ============================================================
+# AdminAudit v1.0.0 — Konfigurasi Ringan & Anti-Bocor Chat
+# ============================================================
+# Letakkan URL webhook Discord dari channel #audit-admin (READ-ONLY).
+# Untuk kepercayaan maksimal: minta pemain netral/terpercaya menjadi pemilik
+# server Discord atau channel webhook tersebut (admin tanpa izin Delete Message).
+# URL webhook TIDAK pernah dicetak ke console maupun latest.log.
+webhook-url: "https://discord.com/api/webhooks/GANTI_DENGAN_ID/GANTI_DENGAN_TOKEN"
+
+# Label nama server di log Discord
+server-name: "Survival-SMP"
+
+# Jeda pengiriman batch (detik). Nilai 2-30. Satu POST bisa memuat s.d. 15 log.
+flush-interval-seconds: 4
+
+# Sembunyikan triplet koordinat (X Y Z) pada perintah seperti /tp, /setblock, /fill,
+# /clone, /summon agar lokasi base rahasia pemain tidak bocor ke channel publik.
+redact-coordinates: true
+
+# Catat saat operator (isOp()) masuk server (TANPA IP address).
+log-op-join: true
+
+# Catat perubahan gamemode yang terjadi lewat plugin/API tanpa command teks.
+log-gamemode-changes: true
+
+# Perintah TAMBAHAN yang ingin diaudit (selain daftar inti hardcoded di source code).
+# Catatan: daftar inti anti-cheat & perintah admin TIDAK bisa dihapus lewat config.
+# Perintah chat/PM/login tetap selalu diblokir (hard-deny) walau ditambahkan di sini.
+extra-audited-commands: []

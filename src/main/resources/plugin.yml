@@ -1,0 +1,7 @@
+name: AdminAudit
+version: 1.0.0
+main: id.razka.adminaudit.AdminAuditPlugin
+api-version: '1.21'
+author: Razka
+description: Transparent, async, zero-chat-leak Discord webhook audit plugin for admin accountability.
+# Sengaja tidak mendaftarkan command in-game apa pun agar admin tidak bisa pause/disable audit diam-diam.
