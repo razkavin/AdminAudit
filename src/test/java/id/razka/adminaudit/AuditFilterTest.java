@@ -195,8 +195,8 @@ class AuditFilterTest {
     void tabSeparatedCommandIsParsedConservatively() {
         AuditFilter filter = new AuditFilter(List.of(), true);
 
-        assertNull(filter.filterCommand("/say\\tprivate message"));
-        String result = filter.filterCommand("/nick\\tprivate display");
+        assertNull(filter.filterCommand("/say\tprivate message"));
+        String result = filter.filterCommand("/nick\tprivate display");
         assertNotNull(result);
         assertTrue(result.contains("[arguments-redacted]"));
         assertFalse(result.contains("private display"));
